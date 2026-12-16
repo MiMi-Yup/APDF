@@ -122,48 +122,6 @@ namespace APDF.Core.Implements
             return PaperSizeHelper.GetSize(pageSize.GetWidth(), pageSize.GetHeight());
         }
 
-        #region Private
-        private void ClonePDF()
-        {
-            if (IsReadOnly) return;
-            int numberOfPages = _readerDocument.GetNumberOfPages();
-            for (var i = 1; i <= numberOfPages; i++)
-            {
-                var page = _readerDocument.GetPage(i);
-                var newPage = page.CopyTo(_writerDocument);
-                _writerDocument?.AddPage(newPage);
-            }
-        }
-        #endregion  
-
-        #region Dispose
-        private bool disposed = false;
-
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        private void Dispose(bool disposing)
-        {
-            if (!disposed)
-            {
-                if (disposing)
-                {
-                    using (_reader)
-                    using (_readerDocument)
-                        if (!IsReadOnly)
-                        {
-                            using (_writer)
-                            using (_writerDocument)
-                            using (_workingDocument) { }
-                        }
-                }
-                disposed = true;
-            }
-        }
-
         public PDF_ReadPOResponse ReadPO(int[] nos)
         {
             int pages = _readerDocument.GetNumberOfPages();
@@ -207,7 +165,15 @@ namespace APDF.Core.Implements
             for (int index = 0; index < contentArray.Length; index++)
             {
                 if (contentArray[index].Contains(hasJobCC ? "JOB/CC" : "TRACK LABEL", StringComparison.InvariantCultureIgnoreCase) && startIndex == -1)
+                {
+                    if (contentArray[index].Split(":", StringSplitOptions.RemoveEmptyEntries).Length != 2)
+                    {
+                        contentArray[index + 1] = contentArray[index] + contentArray[index + 1];
+                        index++;
+                    }
+
                     startIndex = index;
+                }
                 else if (contentArray[index].Contains("UNIT WEIGHT", StringComparison.InvariantCultureIgnoreCase))
                 {
                     endIndex = index - 1;
@@ -243,13 +209,28 @@ namespace APDF.Core.Implements
                     }
                 }
 
+                double? quantity = default;
+                string? uom = default;
+
+                for (int index = info.Length - 2; index >= 2; index--)
+                {
+                    if (double.TryParse(info[index], enUSCulture, out var _q))
+                    {
+                        quantity = _q;
+                        uom = info[index + 1];
+                    }
+                }
+
+                if (string.IsNullOrEmpty(uom) || quantity.HasValue == false)
+                    throw new InvalidOperationException("Not found Quantity/UOM in PDF");
+
                 result.Add(new PDF_ReadPO
                 {
                     Job = hasJobCC ? contentArray[segment.startIndex].Split(":").Last().Trim() : null,
                     NO = int.Parse(info[0]),
                     CodeDWG = info[1],
-                    UOM = info[info.Length - 2],
-                    Quantity = double.Parse(info[info.Length - 3], enUSCulture),
+                    UOM = uom,
+                    Quantity = quantity.Value,
                     Revise = revCC[0],
                     CC = revCC.Length >= 2 ? revCC.Skip(1).FirstOrDefault(item => Regex.IsMatch(item.Trim(), @"^[a-zA-Z].*\d$"))?.Trim() ?? "INVALID" : null,
                     ColorCode = string.IsNullOrEmpty(colorCode) ? null : colorCode
@@ -263,6 +244,48 @@ namespace APDF.Core.Implements
                     results.Add(no, resultMap[no]);
 
             return new PDF_ReadPOResponse { Informations = results };
+        }
+
+        #region Private
+        private void ClonePDF()
+        {
+            if (IsReadOnly) return;
+            int numberOfPages = _readerDocument.GetNumberOfPages();
+            for (var i = 1; i <= numberOfPages; i++)
+            {
+                var page = _readerDocument.GetPage(i);
+                var newPage = page.CopyTo(_writerDocument);
+                _writerDocument?.AddPage(newPage);
+            }
+        }
+        #endregion  
+
+        #region Dispose
+        private bool disposed = false;
+
+        public void Dispose()
+        {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        private void Dispose(bool disposing)
+        {
+            if (!disposed)
+            {
+                if (disposing)
+                {
+                    using (_reader)
+                    using (_readerDocument)
+                        if (!IsReadOnly)
+                        {
+                            using (_writer)
+                            using (_writerDocument)
+                            using (_workingDocument) { }
+                        }
+                }
+                disposed = true;
+            }
         }
 
         ~PDFHandler()
