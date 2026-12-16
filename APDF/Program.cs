@@ -21,9 +21,9 @@ namespace APDF
 
             var app = builder.Build();
 
-            /*var license = app.Services.GetRequiredService<ILicense>();
-            var checkLicense = license.Validate();*/
-            if (true /*checkLicense.IsValid*/)
+            var license = app.Services.GetRequiredService<ILicense>();
+            var checkLicense = license.Validate();
+            if (checkLicense.IsValid)
             {
                 app.UseSwagger();
                 app.UseSwaggerUI();
